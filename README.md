@@ -7,6 +7,7 @@ Source data can now be provided locally or through this repo.
 ## Files
 - `index.html` – the static dashboard
 - `cm_data.xlsx` – the source workbook read by the page
+- `index_standalone.html` – the static dashboard with data embedded in it
 
 ## Expected columns in the first sheet
 - `Category`
