@@ -1,4 +1,4 @@
-# 5d Bubble Dashboard 
+# 5d Bubbles
 
 A 3d visual to map 5d data structures.
 This version reads `cm_data.xlsx` at runtime in the browser instead of embedding the data into the HTML.
