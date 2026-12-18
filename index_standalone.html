@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>5D Bubble Dashboard</title>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --bg: #f5f7fb;
+      --card: #ffffff;
+      --border: #d9e0ea;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --accent: #2563eb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Arial, Helvetica, sans-serif;
+      color: var(--text);
+      background: var(--bg);
+    }
+    .wrap {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+    .header { margin-bottom: 18px; }
+    .header h1 { margin: 0 0 6px; font-size: 30px; }
+    .header p { margin: 0; color: var(--muted); }
+    .layout {
+      display: grid;
+      grid-template-columns: 320px minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+    }
+    .panel, .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+    }
+    .panel { padding: 18px; position: sticky; top: 16px; }
+    .section-title {
+      margin: 0 0 14px;
+      font-size: 18px;
+    }
+    .control { margin-bottom: 18px; }
+    .control label, .control .label {
+      display: block;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    select, input[type="range"] {
+      width: 100%;
+    }
+    select {
+      min-height: 110px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px;
+      background: #fff;
+    }
+    .range-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      align-items: center;
+    }
+    .range-grid input[type="number"] {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+    .radio-group, .check-group {
+      display: grid;
+      gap: 8px;
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    .metric {
+      padding: 18px;
+    }
+    .metric .k { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+    .metric .v { font-size: 28px; font-weight: 700; }
+    #chart.card { padding: 10px; height: 700px; overflow: hidden; }
+    .table-card { margin-top: 16px; padding: 16px; overflow: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    th, td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      white-space: nowrap;
+    }
+    th { background: #f8fafc; position: sticky; top: 0; }
+    .status {
+      margin-bottom: 14px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: #eff6ff;
+      color: #1d4ed8;
+      border: 1px solid #bfdbfe;
+    }
+    .status.error {
+      background: #fef2f2;
+      color: #b91c1c;
+      border-color: #fecaca;
+    }
+    .actions { display:flex; gap:8px; margin-top:10px; align-items:center; flex-wrap:wrap; }
+    button {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: white;
+      padding: 8px 10px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    @media (max-width: 1100px) {
+      .layout { grid-template-columns: 1fr; }
+      .panel { position: static; }
+      .metrics { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <h1>5D Bubble Dashboard</h1>
+      <p>Data is embedded in this file (see the <code>embeddedData</code> block at the bottom of the HTML).</p>
+    </div>
+
+    <div id="status" class="status">Loading data…</div>
+
+    <!-- Only shown when the page is opened directly from disk (file://) -->
+    <div id="localFilePanel" class="status" style="display:none;">
+      <strong>Update data:</strong> choose your updated Excel file (sheet <code>data</code>) to preview it,
+      then click <em>Copy CSV for embedding</em> and paste it into the <code>&lt;script id="embeddedData"&gt;</code> block, replacing its content.
+      <div class="actions">
+        <input id="excelFileInput" type="file" accept=".xlsx,.xls,.xlsm" />
+        <button id="copyCsvBtn" type="button" class="primary" style="display:none;">Copy CSV for embedding</button>
+      </div>
+    </div>
+
+    <div class="layout">
+      <aside class="panel">
+        <h2 class="section-title">Controls</h2>
+
+        <div class="control">
+          <div class="label">Category</div>
+          <select id="categorySelect" multiple></select>
+          <div class="actions">
+            <button type="button" data-target="categorySelect" class="primary select-all">Select all</button>
+            <button type="button" data-target="categorySelect" class="clear-all">Clear</button>
+          </div>
+        </div>
+
+        <div class="control">
+          <div class="label">GS</div>
+          <select id="gsSelect" multiple></select>
+          <div class="actions">
+            <button type="button" data-target="gsSelect" class="primary select-all">Select all</button>
+            <button type="button" data-target="gsSelect" class="clear-all">Clear</button>
+          </div>
+        </div>
+
+        <div class="control">
+          <div class="label">Cluster</div>
+          <select id="clusterSelect" multiple></select>
+          <div class="actions">
+            <button type="button" data-target="clusterSelect" class="primary select-all">Select all</button>
+            <button type="button" data-target="clusterSelect" class="clear-all">Clear</button>
+          </div>
+        </div>
+
+        <div class="control">
+          <div class="label">Value range</div>
+          <div class="range-grid">
+            <input id="valueMin" type="number" step="any" />
+            <input id="valueMax" type="number" step="any" />
+          </div>
+        </div>
+
+        <div class="control">
+          <div class="label">Bubble size scale</div>
+          <div class="range-grid">
+            <input id="bubbleMin" type="number" min="1" max="100" value="10" />
+            <input id="bubbleMax" type="number" min="1" max="100" value="28" />
+          </div>
+        </div>
+
+        <div class="control">
+          <div class="label">Color mode</div>
+          <div class="radio-group">
+            <label><input type="radio" name="colorMode" value="GS" checked /> GS</label>
+            <label><input type="radio" name="colorMode" value="Value" /> Value</label>
+          </div>
+        </div>
+
+        <div class="control">
+          <div class="label">Options</div>
+          <div class="check-group">
+            <label><input id="showLabels" type="checkbox" /> Show labels</label>
+            <label><input id="centerAxes" type="checkbox" checked /> Show centered axes at 2</label>
+            <label><input id="showPlanes" type="checkbox" /> Show center planes</label>
+          </div>
+        </div>
+      </aside>
+
+      <main>
+        <div class="metrics">
+          <div class="card metric"><div class="k">Visible bubbles</div><div id="metricCount" class="v">–</div></div>
+          <div class="card metric"><div class="k">Total value</div><div id="metricTotal" class="v">–</div></div>
+          <div class="card metric"><div class="k">Average value</div><div id="metricAverage" class="v">–</div></div>
+        </div>
+
+        <div id="chart" class="card"></div>
+
+        <div class="card table-card">
+          <h3 style="margin-top:0">Filtered data</h3>
+          <div id="tableWrap"></div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       EMBEDDED DATA: replace everything between the tags with your CSV.
+       Header row required: Category,Strategic,Risk,Sustainability,Value,GS,Cluster
+       ============================================================ -->
+  <script id="embeddedData" type="text/csv">
+Category,Strategic,Risk,Sustainability,Value,GS,Cluster
+Computer services,3.25,2.0,2.184319,19703967.596861,Services,Leverage
+Cereal seeds,3.625,3.666667,1.689188,18623574.606114,Goods,Strategic
+Animal feed,3.5,2.333333,2.499575,17520852.248989,Goods,Essential
+Travel and Food and Lodging and Entertainment Services,1.75,2.666667,1.405246,16133845.090849,Services,Bottleneck
+Vegetable seeds and seedlings,3.5,3.555556,1.932506,16116850.088986,Goods,Strategic
+Mail and cargo transport,2,2.333333,1.406995,14212776.760934,Services,Bottleneck
+Motor vehicles,2,2.0,1.771592,13014007.315412,Goods,Routine
+Crop protection,3.5,3.333333,0.730962,12728663.59341,Services,Strategic
+Building and facility maintenance and repair services,1.5,2.0,2.743247,11904955.153627,Services,Non-critical
+Immunomodulating drugs,3.25,2.666667,2.402157,11010460.731397,Goods,Essential
+Hand tools,3.5,1.333333,1.725718,10944339.353946,Goods,Competitive
+Computer Equipment and Accessories,3.5,2.0,2.241947,8695504.665295,Goods,Leverage
+Lease and rental of property or building,0.25,1.666667,1.426979,8219573.021096,Services,Routine
+Chemical fertilizers and plant nutrients,3.125,2.333333,1.526815,7826626.554995,Goods,Strategic
+Vocational training,3.25,2.333333,1.846402,6311472.848017,Services,Strategic
+Fishing and aquaculture equipment,4,3.0,2.037279,5276061.957959,Goods,Essential
+Agricultural building construction services,2.25,2.333333,2.060358,5114924.905052,Services,Essential
+Pesticides or pest repellents,3.25,2.666667,1.726885,4846180.790964,Goods,Strategic
+Veterinary equipment and supplies,3.75,2.333333,2.178705,4577672.434686,Goods,Essential
+Livestock,3.75,1.666667,2.462772,4437062.872373,Goods,Leverage
+Organic fertilizers and plant nutrients,2.625,1.333333,2.425313,4302772.16109,Goods,Leverage
+Software,3.5,2.0,2.400282,4234569.456547,Goods,Leverage
+Office Equipment and Accessories and Supplies,0.75,2.666667,2.687089,4094666.791908,Goods,Critical
+Commercial and office building construction services,2.25,3.0,2.708105,4067287.945878,Services,Essential
+Transport services,2,3.166667,2.147342,4061136.774413,Services,Critical
+Laboratory and scientific equipment,3.25,3.333333,2.409012,3240661.578787,Goods,Essential
+Printing,0.25,0.333333,1.18523,2964699.539703,Services,Routine
+Dispersing and spraying appliances for agriculture,3,1.666667,2.299302,2846050.062158,Goods,Leverage
+Legume seeds and seedlings,3.625,3.666667,1.791885,2778786.57355,Goods,Strategic
+Utilities,2.5,4.0,2.170951,2630346.144754,Services,Essential
+Quality control,2.625,3.166667,1.194482,2435380.697186,Services,Strategic
+Passenger vehicle rental,0.5,1.666667,1.50743,2097341.941882,Services,Routine
+Poultry and livestock equipment,2.5,1.666667,2.250063,2074762.965381,Goods,Leverage
+Vehicle maintenance and repair services,0.5,2.0,1.154204,1970319.599566,Services,Routine
+Refuse disposal and treatment,3,3.333333,2.151991,1877474.564771,Services,Essential
+Rural development,4,2.666667,2.701325,1829297.86235,Services,Essential
+Fisheries and aquaculture,3.5,2.666667,2.499536,1799943.523926,Services,Essential
+Agricultural processing machinery and equipment,3.5,2.666667,2.358213,1792079.644734,Goods,Essential
+Satellite communication systems services,3,2.333333,2.35893,1787719.268775,Services,Essential
+Birds and fowl,3.75,1.0,2.55886,1768232.712729,Goods,Leverage
+Agricultural machinery for soil preparation,3.25,3.333333,1.684377,1680475.460615,Goods,Strategic
+Industrial pumps and compressors,3,1.333333,2.215342,1647596.538522,Goods,Leverage
+Measuring and observing and testing instruments,3.25,3.333333,2.390406,1535209.739057,Goods,Essential
+Interior finishing materials,0.75,2.333333,2.408359,1466902.217452,Goods,Critical
+Irrigation systems and equipment,3.25,1.333333,2.288576,1466508.380733,Goods,Leverage
+Office furniture,0.5,2.333333,2.675002,1454169.07647,Goods,Critical
+Telecommunications media services,3.5,2.333333,2.048541,1452696.624229,Services,Essential
+Writing and translations,4,3.333333,2.458884,1825842.01,Services,Essential
+Insurance services for structures and property and possessions,2.5,3.0,1.758433,1262871.113946,Services,Strategic
+Tree and shrub seeds and cuttings,3.25,3.5,1.998468,1249040.193296,Goods,Strategic
+Livestock services,3.5,2.333333,2.368491,1238767.089244,Services,Essential
+Personal safety and protection,1,2.0,2.610057,1146286.69077,Goods,Non-critical
+Transportation components and systems,1.75,2.0,1.714803,1091281.49096,Goods,Routine
+Agricultural machinery for harvesting,3.25,3.333333,1.7254,1054089.289558,Goods,Strategic
+Animal containment and habitats,3.5,2.333333,2.44512,1053661.963595,Goods,Essential
+Events management,1.75,3.0,1.683484,1011686.606259,Services,Bottleneck
+Tuber seeds and seedlings,3.416667,3.444444,1.712343,956137.240395,Goods,Strategic
+Human resources services,3.5,2.333333,2.127717,885096.518174,Services,Essential
+Industrial food and beverage equipment,3.5,2.666667,2.319463,836708.293976,Goods,Essential
+Greenhouse equipment,3.75,3.666667,2.483072,835731.641115,Goods,Essential
+Veterinary nutritional supplements,4,3.666667,2.387682,790048.372571,Goods,Essential
+Grass and forage seeds and seedlings,3.5,3.666667,1.853152,763614.936229,Goods,Strategic
+Laboratory supplies and fixtures,3.25,3.333333,2.334557,755639.409294,Goods,Essential
+Statistics,4,2.666667,2.760799,706033.531116,Services,Essential
+Communications Devices and Accessories,2.75,2.333333,2.002689,637578.123194,Services,Essential
+Forestry machinery and equipment,2,2.666667,1.742353,428967.45561,Goods,Bottleneck
+Floriculture and silviculture products,2.25,3.5,2.072766,417920.757343,Goods,Essential
+Forestry management,3,2.333333,2.306941,413573.763172,Services,Essential
+Camping and outdoor equipment and accessories,2.5,1.333333,1.501614,413182.452554,Goods,Competitive
+Cartography,2.75,1.666667,1.93626,392625.317835,Services,Competitive
+Pest control devices,3.25,2.333333,1.54601,329923.900088,Goods,Strategic
+Non motorized cycles,2.25,1.0,1.197065,260885.073461,Goods,Competitive
+Live fish,3.5,3.333333,2.431779,253316.02452,Goods,Essential
+Insects,3.25,2.333333,2.479515,109204.962184,Goods,Essential
+Spice crop seeds and seedlings,3.166667,3.111111,2.227793,100167.521645,Goods,Essential
+Non edible plant and forestry products,3.25,1.666667,2.668716,57376.425615,Goods,Leverage
+Laboratory furniture,3.25,2.666667,2.317901,56915.596872,Goods,Essential
+Fibrous crop seeds and seedlings,2.625,3.166667,2.392207,26530.135661,Goods,Essential
+  </script>
+
+  <script>
+    const EXCEL_PATH = './cm_data.xlsx';   // fallback, used only if no data is embedded and page is hosted
+    const REQUIRED_COLUMNS = ['Category', 'Strategic', 'Risk', 'Sustainability', 'Value', 'GS', 'Cluster'];
+    let rawRows = [];
+
+    function setStatus(message, isError = false) {
+      const el = document.getElementById('status');
+      el.textContent = message;
+      el.classList.toggle('error', isError);
+    }
+
+    function uniqueSorted(values) {
+      return [...new Set(values.filter(v => v !== null && v !== undefined && String(v).trim() !== ''))]
+        .map(v => String(v))
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    }
+
+    function normalizeSizes(values, minSize, maxSize) {
+      const nums = values.map(Number);
+      const vmin = Math.min(...nums);
+      const vmax = Math.max(...nums);
+      if (!Number.isFinite(vmin) || !Number.isFinite(vmax)) return nums.map(() => (minSize + maxSize) / 2);
+      if (Math.abs(vmax - vmin) < 1e-9) return nums.map(() => (minSize + maxSize) / 2);
+      return nums.map(v => minSize + ((v - vmin) * (maxSize - minSize)) / (vmax - vmin));
+    }
+
+    function getSelectedValues(selectId) {
+      const select = document.getElementById(selectId);
+      return Array.from(select.selectedOptions).map(opt => opt.value);
+    }
+
+    function fillMultiSelect(selectId, values) {
+      const select = document.getElementById(selectId);
+      select.innerHTML = '';
+      values.forEach(value => {
+        const opt = document.createElement('option');
+        opt.value = value;
+        opt.textContent = value;
+        opt.selected = true;
+        select.appendChild(opt);
+      });
+    }
+
+    function formatNumber(value) {
+      return Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 });
+    }
+
+    function addCenterAxes(data, center, axisMin, axisMax) {
+      data.push({ x:[axisMin, axisMax], y:[center, center], z:[center, center], type:'scatter3d', mode:'lines', line:{color:'black', width:4}, showlegend:false, hoverinfo:'skip' });
+      data.push({ x:[center, center], y:[axisMin, axisMax], z:[center, center], type:'scatter3d', mode:'lines', line:{color:'black', width:4}, showlegend:false, hoverinfo:'skip' });
+      data.push({ x:[center, center], y:[center, center], z:[axisMin, axisMax], type:'scatter3d', mode:'lines', line:{color:'black', width:4}, showlegend:false, hoverinfo:'skip' });
+    }
+
+    function addCenterPlanes(data, center, axisMin, axisMax) {
+      const grid = Array.from({length: 12}, (_, i) => axisMin + ((axisMax - axisMin) * i) / 11);
+      const xPlane = [], yPlane = [], zPlane = [];
+      grid.forEach(g1 => {
+        const rowX = [], rowY = [], rowZ = [];
+        grid.forEach(g2 => {
+          rowX.push(g1); rowY.push(g2); rowZ.push(center);
+        });
+        xPlane.push([...rowX]);
+        yPlane.push([...rowY]);
+        zPlane.push([...rowZ]);
+      });
+      const common = {type:'surface', opacity:0.08, showscale:false, hoverinfo:'skip'};
+      data.push({...common, x:xPlane.map(r => r.map(() => center)), y:yPlane, z:xPlane});
+      data.push({...common, x:xPlane, y:yPlane.map(r => r.map(() => center)), z:yPlane});
+      data.push({...common, x:xPlane, y:yPlane, z:zPlane});
+    }
+
+    function renderTable(rows) {
+      const wrap = document.getElementById('tableWrap');
+      if (!rows.length) {
+        wrap.innerHTML = '<p>No rows match the selected filters.</p>';
+        return;
+      }
+      const sorted = [...rows].sort((a, b) => Number(b.Value) - Number(a.Value));
+      let html = '<table><thead><tr><th>Category</th><th>Strategic</th><th>Risk</th><th>Sustainability</th><th>Value</th><th>GS</th><th>Cluster</th></tr></thead><tbody>';
+      for (const row of sorted) {
+        html += `<tr><td>${escapeHtml(row.Category)}</td><td>${row.Strategic}</td><td>${row.Risk}</td><td>${row.Sustainability}</td><td>${formatNumber(row.Value)}</td><td>${escapeHtml(row.GS)}</td><td>${escapeHtml(row.Cluster)}</td></tr>`;
+      }
+      html += '</tbody></table>';
+      wrap.innerHTML = html;
+    }
+
+    function escapeHtml(text) {
+      return String(text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    function buildFigure(rows) {
+      const bubbleMin = Number(document.getElementById('bubbleMin').value || 10);
+      const bubbleMax = Number(document.getElementById('bubbleMax').value || 28);
+      const showLabels = document.getElementById('showLabels').checked;
+      const centerAxes = document.getElementById('centerAxes').checked;
+      const showPlanes = document.getElementById('showPlanes').checked;
+      const colorMode = document.querySelector('input[name="colorMode"]:checked').value;
+      const bubbleSizes = normalizeSizes(rows.map(r => r.Value), bubbleMin, bubbleMax);
+      const axisMin = 0, axisMax = 4, center = 2;
+      const commonHover = '<b>%{text}</b><br>Strategic Importance: %{x}<br>Supplier Risk: %{y}<br>Potential for Sustainability: %{z}<br>Value: %{customdata[0]:,.0f}<br>G/S: %{customdata[1]}<br>Cluster: %{customdata[2]}<extra></extra>';
+      const data = [];
+
+      if (colorMode === 'GS') {
+        const groups = uniqueSorted(rows.map(r => r.GS));
+        groups.forEach(gs => {
+          const subset = rows.map((r, idx) => ({...r, BubbleSize: bubbleSizes[idx]})).filter(r => String(r.GS) === gs);
+          data.push({
+            type: 'scatter3d',
+            mode: showLabels ? 'markers+text' : 'markers',
+            name: gs,
+            x: subset.map(r => r.Strategic),
+            y: subset.map(r => r.Risk),
+            z: subset.map(r => r.Sustainability),
+            text: subset.map(r => r.Category),
+            textposition: 'top center',
+            marker: { size: subset.map(r => r.BubbleSize), sizemode: 'diameter', opacity: 0.85, line: { width: 1 } },
+            customdata: subset.map(r => [r.Value, r.GS, r.Cluster]),
+            hovertemplate: commonHover,
+          });
+        });
+      } else {
+        data.push({
+          type: 'scatter3d',
+          mode: showLabels ? 'markers+text' : 'markers',
+          x: rows.map(r => r.Strategic),
+          y: rows.map(r => r.Risk),
+          z: rows.map(r => r.Sustainability),
+          text: rows.map(r => r.Category),
+          textposition: 'top center',
+          marker: {
+            size: bubbleSizes,
+            sizemode: 'diameter',
+            color: rows.map(r => r.Value),
+            colorscale: 'Viridis',
+            colorbar: { title: 'Value' },
+            opacity: 0.85,
+            line: { width: 1 }
+          },
+          customdata: rows.map(r => [r.Value, r.GS, r.Cluster]),
+          hovertemplate: commonHover,
+          showlegend: false,
+        });
+      }
+
+      if (centerAxes) addCenterAxes(data, center, axisMin, axisMax);
+      if (showPlanes) addCenterPlanes(data, center, axisMin, axisMax);
+
+      return {
+        data,
+        layout: {
+          title: '5D Bubble Chart',
+          height: 680,
+          autosize: true,
+          margin: { l: 10, r: 10, t: 50, b: 10 },
+          legend: colorMode === 'GS' ? { title: { text: 'GS' } } : undefined,
+          scene: {
+            xaxis: { title: 'Strategic Importance', range: [axisMin, axisMax], nticks: 5, backgroundcolor: 'rgba(240,240,240,0.35)' },
+            yaxis: { title: 'Supplier Risk', range: [axisMin, axisMax], nticks: 5, backgroundcolor: 'rgba(240,240,240,0.35)' },
+            zaxis: { title: 'Potential for Sustainability', range: [axisMin, axisMax], nticks: 5, backgroundcolor: 'rgba(240,240,240,0.35)' },
+            aspectmode: 'cube',
+            camera: { eye: { x: 1.7, y: 1.7, z: 1.3 }, center: { x: 0, y: 0, z: -0.1 } }
+          }
+        }
+      };
+    }
+
+    function updateDashboard() {
+      if (!rawRows.length) return;
+
+      const selectedCategories = getSelectedValues('categorySelect');
+      const selectedGs = getSelectedValues('gsSelect');
+      const selectedClusters = getSelectedValues('clusterSelect');
+      const valueMin = Number(document.getElementById('valueMin').value);
+      const valueMax = Number(document.getElementById('valueMax').value);
+
+      const filtered = rawRows.filter(row =>
+        selectedCategories.includes(String(row.Category)) &&
+        selectedGs.includes(String(row.GS)) &&
+        selectedClusters.includes(String(row.Cluster)) &&
+        Number(row.Value) >= valueMin &&
+        Number(row.Value) <= valueMax
+      );
+
+      document.getElementById('metricCount').textContent = formatNumber(filtered.length);
+      document.getElementById('metricTotal').textContent = formatNumber(filtered.reduce((sum, row) => sum + Number(row.Value || 0), 0));
+      document.getElementById('metricAverage').textContent = filtered.length ? formatNumber(filtered.reduce((sum, row) => sum + Number(row.Value || 0), 0) / filtered.length) : '0';
+
+      if (!filtered.length) {
+        document.getElementById('chart').innerHTML = '<div style="padding:24px;color:#b91c1c;">No rows match the selected filters.</div>';
+        renderTable([]);
+        return;
+      }
+
+      const fig = buildFigure(filtered);
+      Plotly.newPlot('chart', fig.data, fig.layout, { responsive: true, displaylogo: false });
+      renderTable(filtered);
+    }
+
+    function normalizeHeaderName(name) {
+      return String(name ?? '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+    }
+
+    function getCellValue(row, headerMap, canonicalName) {
+      const actualHeader = headerMap[canonicalName];
+      return actualHeader ? row[actualHeader] : null;
+    }
+
+    // Shared by all data sources (embedded CSV, Excel file, Excel URL):
+    // takes an array of row objects, validates and loads them into the dashboard.
+    function processRows(rows, sourceLabel) {
+      if (!rows.length) {
+        throw new Error(`No data rows found in ${sourceLabel}.`);
+      }
+
+      const actualHeaders = Object.keys(rows[0]);
+      const normalizedToActual = {};
+      actualHeaders.forEach(header => {
+        normalizedToActual[normalizeHeaderName(header)] = header;
+      });
+
+      const aliases = {
+        Category: ['category'],
+        Strategic: ['strategic', 'si', 'strategicimportance'],
+        Risk: ['risk', 'sr', 'supplierrisk'],
+        Sustainability: ['sustainability', 'sp', 'potentialforsustainability'],
+        Value: ['value'],
+        GS: ['gs', 'g/s', 'g-s'],
+        Cluster: ['cluster']
+      };
+
+      const headerMap = {};
+      REQUIRED_COLUMNS.forEach(required => {
+        const match = aliases[required].map(normalizeHeaderName).find(alias => normalizedToActual[alias]);
+        if (match) headerMap[required] = normalizedToActual[match];
+      });
+
+      const missing = REQUIRED_COLUMNS.filter(col => !headerMap[col]);
+      if (missing.length) {
+        throw new Error(`Missing required columns in ${sourceLabel}: ${missing.join(', ')}. Found headers: ${actualHeaders.join(', ')}`);
+      }
+
+      rawRows = rows
+        .map(row => ({
+          Category: String(getCellValue(row, headerMap, 'Category') ?? ''),
+          Strategic: Number(getCellValue(row, headerMap, 'Strategic')),
+          Risk: Number(getCellValue(row, headerMap, 'Risk')),
+          Sustainability: Number(getCellValue(row, headerMap, 'Sustainability')),
+          Value: Number(getCellValue(row, headerMap, 'Value')),
+          GS: String(getCellValue(row, headerMap, 'GS') ?? ''),
+          Cluster: String(getCellValue(row, headerMap, 'Cluster') ?? '')
+        }))
+        .filter(row =>
+          row.Category !== '' &&
+          row.GS !== '' &&
+          row.Cluster !== '' &&
+          Number.isFinite(row.Strategic) &&
+          Number.isFinite(row.Risk) &&
+          Number.isFinite(row.Sustainability) &&
+          Number.isFinite(row.Value)
+        );
+
+      if (!rawRows.length) {
+        throw new Error(`Data loaded from ${sourceLabel}, but no valid rows remained after validation.`);
+      }
+
+      fillMultiSelect('categorySelect', uniqueSorted(rawRows.map(r => r.Category)));
+      fillMultiSelect('gsSelect', uniqueSorted(rawRows.map(r => r.GS)));
+      fillMultiSelect('clusterSelect', uniqueSorted(rawRows.map(r => r.Cluster)));
+
+      const values = rawRows.map(r => Number(r.Value));
+      const minVal = Math.min(...values);
+      const maxVal = Math.max(...values);
+      document.getElementById('valueMin').value = minVal;
+      document.getElementById('valueMax').value = maxVal;
+      document.getElementById('valueMin').min = minVal;
+      document.getElementById('valueMin').max = maxVal;
+      document.getElementById('valueMax').min = minVal;
+      document.getElementById('valueMax').max = maxVal;
+
+      setStatus(`Loaded ${rawRows.length} valid rows from ${sourceLabel}.`);
+      updateDashboard();
+    }
+
+    function processWorkbook(arrayBuffer, sourceLabel) {
+      const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+      if (!workbook.Sheets['data']) {
+        throw new Error("Required sheet 'data' not found in workbook. Please rename the worksheet tab to exactly: data");
+      }
+      const rows = XLSX.utils.sheet_to_json(workbook.Sheets['data'], { defval: null, raw: true });
+      processRows(rows, `${sourceLabel}, sheet 'data'`);
+      // An Excel file was loaded: allow exporting it as CSV to embed
+      document.getElementById('copyCsvBtn').style.display = '';
+    }
+
+    // ---- Embedded CSV ----
+    function loadEmbeddedData() {
+      const csv = document.getElementById('embeddedData').textContent.trim();
+      const lines = csv.split(/\r?\n/).filter(l => l.trim() !== '');
+      if (lines.length < 2) return false;           // header only (or empty): nothing embedded
+      const wb = XLSX.read(csv, { type: 'string' });
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: null });
+      processRows(rows, 'embedded data');
+      return true;
+    }
+
+    // ---- Export current rows as CSV, ready to paste into the embeddedData block ----
+    function buildEmbeddableCsv() {
+      const ws = XLSX.utils.json_to_sheet(rawRows, { header: REQUIRED_COLUMNS });
+      return XLSX.utils.sheet_to_csv(ws).trim();
+    }
+
+    async function copyCsv() {
+      const csv = buildEmbeddableCsv();
+      try {
+        await navigator.clipboard.writeText(csv);
+        setStatus(`CSV copied (${rawRows.length} rows). Paste it into the <script id="embeddedData"> block, replacing its content.`);
+      } catch (e) {
+        // Clipboard blocked: download as a file instead
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+        a.download = 'embedded_data.csv';
+        a.click();
+        setStatus('Clipboard not available, so a CSV file was downloaded instead. Open it and paste its content into the embeddedData block.');
+      }
+    }
+
+    async function loadWorkbookFromUrl() {
+      try {
+        setStatus(`Loading ${EXCEL_PATH} ...`);
+        const response = await fetch(EXCEL_PATH, { cache: 'no-store' });
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status} while fetching ${EXCEL_PATH}`);
+        }
+        const arrayBuffer = await response.arrayBuffer();
+        processWorkbook(arrayBuffer, EXCEL_PATH);
+      } catch (error) {
+        console.error(error);
+        setStatus(error.message, true);
+      }
+    }
+
+    async function loadWorkbookFromFile(file) {
+      try {
+        if (!file) return;
+        setStatus(`Loading ${file.name} ...`);
+        const arrayBuffer = await file.arrayBuffer();
+        processWorkbook(arrayBuffer, file.name);
+      } catch (error) {
+        console.error(error);
+        setStatus(error.message, true);
+      }
+    }
+
+    function initDataLoading() {
+      const isLocalFile = window.location.protocol === 'file:';
+      const localPanel = document.getElementById('localFilePanel');
+
+      document.getElementById('excelFileInput').addEventListener('change', event => {
+        loadWorkbookFromFile(event.target.files[0]);
+      });
+      document.getElementById('copyCsvBtn').addEventListener('click', copyCsv);
+
+      // The update panel is only useful to you, so show it only when opened from disk
+      if (isLocalFile) localPanel.style.display = 'block';
+
+      let embedded = false;
+      try {
+        embedded = loadEmbeddedData();
+      } catch (error) {
+        console.error(error);
+        setStatus(error.message, true);
+        return;
+      }
+      if (embedded) return;
+
+      // Nothing embedded yet: fall back to the previous behaviour
+      if (isLocalFile) {
+        setStatus('No embedded data yet. Select your Excel file, then click "Copy CSV for embedding".');
+      } else {
+        loadWorkbookFromUrl();
+      }
+    }
+
+    function attachEvents() {
+      document.querySelectorAll('select, input').forEach(el => {
+        if (el.id === 'excelFileInput') return;
+        el.addEventListener('change', updateDashboard);
+        if (el.type === 'number') {
+          el.addEventListener('input', updateDashboard);
+        }
+      });
+      document.querySelectorAll('.select-all').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const select = document.getElementById(btn.dataset.target);
+          Array.from(select.options).forEach(opt => opt.selected = true);
+          updateDashboard();
+        });
+      });
+      document.querySelectorAll('.clear-all').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const select = document.getElementById(btn.dataset.target);
+          Array.from(select.options).forEach(opt => opt.selected = false);
+          updateDashboard();
+        });
+      });
+    }
+
+    attachEvents();
+    initDataLoading();
+  </script>
+</body>
+</html>
